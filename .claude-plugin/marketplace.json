@@ -1,0 +1,14 @@
+{
+  "name": "ai-gateway",
+  "owner": {
+    "name": "thanhhai12"
+  },
+  "description": "gw: delegate cheap Claude Code work to an Antigravity/Gemini agent",
+  "plugins": [
+    {
+      "name": "ai-gateway",
+      "source": "./",
+      "description": "gw: offload cheap work from Claude Code to an Antigravity/Gemini agent"
+    }
+  ]
+}

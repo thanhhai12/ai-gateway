@@ -3,10 +3,20 @@
 Claude Code (Opus) giữ phần code/suy luận/planning, các việc phụ (research, chạy test theo plan, thao tác trình duyệt, việc vặt dùng tool) giao cho agent Antigravity qua lệnh `gw` — dùng quota gói Google.
 
 ## Cài (macOS / Linux)
-```bash
-git clone <repo-url> ai-gateway && cd ai-gateway && ./install.sh
+Cần: Node.js ≥ 20, Claude Code, Antigravity (mở và đăng nhập Google một lần). Chọn một trong hai cách:
+
+**Plugin Claude Code** (gõ trong Claude Code; cập nhật bằng `/plugin update`):
 ```
-Cần: Node.js ≥ 20, Claude Code, Antigravity (mở và đăng nhập Google một lần).
+/plugin marketplace add thanhhai12/ai-gateway
+/plugin install ai-gateway@ai-gateway
+```
+Plugin nạp rule vào đầu mỗi phiên (hook `SessionStart`) và có skill `/ai-gateway:gw <việc>`. Plugin tự đưa `gw` vào PATH của Claude; muốn gọi tay trong terminal thì cài thêm bằng lệnh dưới.
+
+**Một lệnh** (cài `gw` vào `~/.local/bin`, chèn rule vào `~/.claude/CLAUDE.md`; chạy lại để cập nhật):
+```bash
+curl -fsSL https://raw.githubusercontent.com/thanhhai12/ai-gateway/main/install.sh | bash
+```
+Cài cả hai cũng được: rule chỉ nạp một lần.
 
 ## Dùng
 - Trong Claude Code: làm việc bình thường, Claude tự gọi `gw` theo rule (`rules/claude-rules.md`, được chèn vào `~/.claude/CLAUDE.md`). Lần đầu bấm Allow.

@@ -1,7 +1,16 @@
 #!/usr/bin/env bash
 # ai-gateway installer — safe to re-run (idempotent). macOS / Linux / WSL.
 set -euo pipefail
-here="$(cd "$(dirname "$0")" && pwd)"
+# Run from a clone, or piped: curl -fsSL https://raw.githubusercontent.com/thanhhai12/ai-gateway/main/install.sh | bash
+here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
+if [ ! -f "$here/bin/gw" ]; then
+  raw="${GW_RAW_URL:-https://raw.githubusercontent.com/thanhhai12/ai-gateway/main}"
+  here="$(mktemp -d)"; trap 'rm -rf "$here"' EXIT
+  mkdir -p "$here/bin" "$here/rules"
+  for f in bin/gw rules/claude-rules.md; do
+    curl -fsSL "$raw/$f" -o "$here/$f" || { echo "xx download failed: $raw/$f" >&2; exit 1; }
+  done
+fi
 bindir="${GW_BIN_DIR:-$HOME/.local/bin}"
 say() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf '\033[31mxx %s\033[0m\n' "$*" >&2; exit 1; }
