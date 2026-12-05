@@ -1,6 +1,6 @@
 {
   "name": "ai-gateway",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "gw: offload cheap work (code exploration, docs, tests, browser checks) from Claude Code to an Antigravity/Gemini agent",
   "author": { "name": "thanhhai12" },
   "repository": "https://github.com/thanhhai12/ai-gateway",
