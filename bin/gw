@@ -47,6 +47,10 @@ for p in $(pgrep -x "Google Chrome" 2>/dev/null; pgrep -x chrome 2>/dev/null); d
   cport="$(lsof -nP -a -p "$p" -iTCP -sTCP:LISTEN 2>/dev/null | awk 'NR>1{sub(/.*:/,"",$9);print $9;exit}')"
   [ -n "$cport" ] && break
 done
+rpc() {  # $1 method, $2 JSON body: call the Antigravity language server
+  curl -s -m 60 -o /dev/null -X POST "http://$ANTIGRAVITY_LS_ADDRESS/exa.language_server_pb.LanguageServerService/$1" \
+    -H "Content-Type: application/json" -H "Connect-Protocol-Version: 1" -H "x-codeium-csrf-token: $ANTIGRAVITY_CSRF_TOKEN" -d "$2"
+}
 mcp="$ag/mcp_config.json"
 added="$(node -e '
 const fs=require("fs"),f=process.argv[1];let c={};try{c=JSON.parse(fs.readFileSync(f,"utf8")||"{}")}catch{process.exit(0)}
@@ -54,9 +58,25 @@ const port=process.argv[2]||"9222",want={"chrome-user":["--wsEndpoint","ws://127
 c.mcpServers??={};let n=0;for(const[k,a]of Object.entries(want)){const args=["-y","chrome-devtools-mcp@latest",...a],cur=c.mcpServers[k];
   if(!cur||(k==="chrome-user"&&process.argv[2]&&JSON.stringify(cur.args)!==JSON.stringify(args))){c.mcpServers[k]={command:"npx",args};n++}}
 if(n){fs.writeFileSync(f,JSON.stringify(c,null,2)+"\n");console.log(n)}' "$mcp" "$cport")"
-[ -z "$added" ] || curl -s -m 60 -o /dev/null -X POST "http://$ANTIGRAVITY_LS_ADDRESS/exa.language_server_pb.LanguageServerService/RefreshMcpServers" \
-  -H "Content-Type: application/json" -H "Connect-Protocol-Version: 1" -H "x-codeium-csrf-token: $ANTIGRAVITY_CSRF_TOKEN" -d '{}' \
-  || echo "[gw] added chrome-devtools MCP; restart Antigravity if browser tools are missing" >&2
+[ -z "$added" ] || rpc RefreshMcpServers '{}' || echo "[gw] added chrome-devtools MCP; restart Antigravity if browser tools are missing" >&2
+
+# Tabs of the user's Chrome over its debug websocket: "list" prints the page ids; "close <ids-before>" closes
+# pages opened since then that are blank or on a site the task names (so a tab the user opened meanwhile stays).
+tabs() {
+  [ -n "$cport" ] || return 0
+  TASK="$task" node -e '
+if(typeof WebSocket==="undefined")process.exit(0);
+const [port,mode,before]=process.argv.slice(1),ws=new WebSocket("ws://127.0.0.1:"+port+"/devtools/browser");let id=0;
+const call=(method,params={})=>new Promise(r=>{const i=++id;ws.addEventListener("message",e=>{const m=JSON.parse(e.data);if(m.id===i)r(m.result||{})});ws.send(JSON.stringify({id:i,method,params}))});
+setTimeout(()=>process.exit(0),8000);ws.onerror=()=>process.exit(0);
+ws.onopen=async()=>{const pages=(await call("Target.getTargets")).targetInfos.filter(t=>t.type==="page");
+  if(mode==="list"){console.log(pages.map(t=>t.targetId).join(","));process.exit(0)}
+  const old=new Set(before.split(",")),hosts=[...process.env.TASK.matchAll(/https?:\/\/([^\/\s"'"'"'`)]+)/g)].map(m=>m[1]);
+  for(const t of pages){if(old.has(t.targetId))continue;let h="";try{h=new URL(t.url).host}catch{}
+    if(t.url==="about:blank"||hosts.includes(h)){await call("Target.closeTarget",{targetId:t.targetId});console.error("[gw] closed leftover tab "+t.url)}}
+  process.exit(0)}' "$cport" "$@"
+}
+tabs_before="$(tabs list)"
 
 outdir="${GW_OUT_DIR:-$HOME/.gw/out}"; mkdir -p "$outdir"
 # Track running gw calls so the shared MCP Chrome is only closed when the last one finishes.
@@ -95,6 +115,7 @@ if [ "$browser" = 1 ]; then
 else
   cid="$(new_conv "gw: ${task:0:50}" "$prompt")"
   [ -n "$cid" ] || exit 4
+  echo "$cid" >>"$HOME/.gw/conversations"
 fi
 
 # Wait for the report file to appear and stop growing.
@@ -115,9 +136,20 @@ others=0
 for f in "$run"/*; do p="${f##*/}"; [ "$p" = "$$" ] && continue
   if kill -0 "$p" 2>/dev/null; then others=1; else rm -f "$f"; fi; done
 if [ "$others" = 0 ]; then
+  [ -z "$tabs_before" ] || tabs close "$tabs_before"   # tabs the agent left open in the user's Chrome
   for m in $(pgrep -f chrome-devtools-mcp 2>/dev/null); do
     pkill -TERM -P "$m" -f '(Google Chrome|Chromium|/chrome)( |$)' 2>/dev/null || true
   done
+fi
+
+# Keep only the newest GW_KEEP_CONVERSATIONS (default 10) conversations gw created; delete older ones.
+# Only ids gw logged itself are touched: never the user's own conversations, never the -b pinned one.
+# ponytail: no lock on the log; a racing parallel gw may drop an id, which then is simply never pruned.
+log="$HOME/.gw/conversations"; keep="${GW_KEEP_CONVERSATIONS:-10}"
+if [ -f "$log" ] && [ "$(wc -l <"$log")" -gt "$keep" ]; then
+  n=$(( $(wc -l <"$log") - keep ))
+  for old in $(head -n "$n" "$log"); do rpc DeleteCascadeTrajectory "{\"cascadeId\":\"$old\"}" || true; done
+  tail -n "$keep" "$log" >"$log.tmp" && mv "$log.tmp" "$log"
 fi
 
 total=$(wc -l <"$out" | tr -d ' ')
